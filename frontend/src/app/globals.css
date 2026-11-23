@@ -263,8 +263,8 @@
   }
 
   #admit-cards-print.two-admit-cards-per-page .admit-card-photo {
-    height: 15mm;
-    width: 13mm;
+    height: 18mm;
+    width: 16mm;
   }
 
   #admit-cards-print.two-admit-cards-per-page .admit-card-sheet table {
@@ -273,7 +273,7 @@
 
   #admit-cards-print.two-admit-cards-per-page .admit-card-sheet th,
   #admit-cards-print.two-admit-cards-per-page .admit-card-sheet td {
-    padding: 0.2mm 1.5mm;
+    padding: 0.1mm 1.5mm;
     line-height: 1.02;
   }
 
@@ -293,8 +293,8 @@
   }
 
   #admit-cards-print.two-admit-cards-per-page .admit-card-qr {
-    height: 8mm;
-    width: 8mm;
+    height: 7mm;
+    width: 7mm;
   }
 
   #admit-cards-print .admit-card-sheet:first-child,

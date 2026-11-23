@@ -66,7 +66,7 @@ export default function AdmitCardSheet({
         </p>
       </header>
 
-      <div className="admit-card-details grid grid-cols-[1fr_88px] border-b border-slate-700 p-3 text-sm">
+      <div className="admit-card-details grid grid-cols-[1fr_98px] border-b border-slate-700 p-3 text-sm">
         <div className="grid grid-cols-2 gap-x-3 gap-y-2 pr-3">
           <p>
             <strong>छात्र का नाम / Student:</strong><br />
@@ -106,18 +106,23 @@ export default function AdmitCardSheet({
             </p>
           )}
         </div>
-        <div className="admit-card-photo flex h-[106px] w-[82px] items-center justify-center overflow-hidden border-2 border-slate-700 bg-slate-100">
-          {profile.photo_url ? (
-            <img
-              src={getMediaUrl(profile.photo_url)}
-              alt={`${profile.name || profile.student_name || "Student"} profile`}
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <span className="px-1 text-center text-[9px] text-slate-400">
-              STUDENT PHOTO
-            </span>
-          )}
+        <div className="admit-card-photo-panel flex w-[92px] flex-col items-center">
+          <div className="admit-card-photo flex h-[120px] w-[92px] items-center justify-center overflow-hidden border-2 border-slate-700 bg-slate-100">
+            {profile.photo_url ? (
+              <img
+                src={getMediaUrl(profile.photo_url)}
+                alt={`${profile.name || profile.student_name || "Student"} profile`}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <span className="px-1 text-center text-[9px] text-slate-400">
+                STUDENT PHOTO
+              </span>
+            )}
+          </div>
+          <p className="admit-card-student-signature mt-1 text-center text-[10px] font-semibold">
+            Student Signature
+          </p>
         </div>
       </div>
 
@@ -165,8 +170,7 @@ export default function AdmitCardSheet({
         scheduled time. Electronic devices are not allowed.
       </div>
 
-      <div className="admit-card-footer mt-5 grid grid-cols-4 items-end gap-3 text-center text-sm font-semibold">
-        <p>Student Signature</p>
+      <div className="admit-card-footer mt-5 grid grid-cols-3 items-end gap-3 text-center text-sm font-semibold">
         <p>Class Teacher</p>
         <p>Principal</p>
         {(verificationQr || generatedQr) ? (
