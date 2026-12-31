@@ -33,10 +33,8 @@ CREATE OR REPLACE VIEW exam_roster AS
    SELECT max(ss.stream) AS stream,coalesce(array_agg(DISTINCT exam_subject_key(ss.subject)),ARRAY[]::text[]) choices
    FROM student_subjects ss WHERE ss.student_id=s.id
  ) a
- WHERE (
-   (e.class_id IS NOT NULL AND e.class_id=s.class_id)
-   OR lower(trim(e.class)) IN (lower(trim(s.class)),lower(trim(c.grade)),lower(trim(c.class_name)),lower(trim('Class '||s.class)))
- )
+ WHERE (CASE WHEN e.class_id IS NOT NULL THEN e.class_id=s.class_id
+ ELSE lower(trim(e.class)) IN (lower(trim(s.class)),lower(trim(c.grade)),lower(trim(c.class_name)),lower(trim('Class '||s.class))) END)
  AND (nullif(trim(e.section),'') IS NULL OR lower(trim(s.section))=lower(trim(e.section)));
 
 CREATE OR REPLACE VIEW exam_applicable AS
