@@ -11,10 +11,9 @@ import {
   Printer,
   RefreshCw,
   Users,
-  X,
 } from "lucide-react";
 import TeacherSidebar from "@/components/TeacherSidebar";
-import AdmitCardSheet from "@/components/AdmitCardSheet";
+import AdmitCardsPreview from "@/components/CardBatch";
 import { apiFetch } from "@/lib/api";
 
 export default function TeacherAdmitCardsPage() {
@@ -133,7 +132,7 @@ export default function TeacherAdmitCardsPage() {
                   onClick={() => openPreview(selectedCards)}
                   className="flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white"
                 >
-                  <Printer size={15} /> Preview / Print All
+                  <Printer size={15} /> Preview / Print
                 </button>
               </div>
               <div className="grid gap-3 sm:grid-cols-3">
@@ -219,45 +218,6 @@ export default function TeacherAdmitCardsPage() {
           onClose={() => setPreview(false)}
         />
       )}
-    </div>
-  );
-}
-
-function AdmitCardsPreview({ cards, onClose }) {
-  const printPages = Array.from(
-    { length: Math.ceil(cards.length / 2) },
-    (_, index) => cards.slice(index * 2, index * 2 + 2),
-  );
-
-  return (
-    <div className="admit-cards-modal fixed inset-0 z-50 overflow-y-auto bg-black/60 p-4">
-      <div className="mx-auto max-w-4xl">
-        <div className="print:hidden mb-3 flex items-center justify-end gap-2">
-          <button
-            onClick={() => window.print()}
-            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white"
-          >
-            Print All
-          </button>
-          <button onClick={onClose} className="rounded-lg bg-white p-2">
-            <X size={18} />
-          </button>
-        </div>
-        <div id="admit-cards-print" className="two-admit-cards-per-page">
-          {printPages.map((page, pageIndex) => (
-            <section className="admit-card-print-page" key={`page-${pageIndex}`}>
-              {page.map((card) => (
-                <div className="admit-card-print-slot" key={card.id}>
-                  <AdmitCardSheet
-                    card={card}
-                    status={card.published ? "Released" : "On Hold"}
-                  />
-                </div>
-              ))}
-            </section>
-          ))}
-        </div>
-      </div>
     </div>
   );
 }

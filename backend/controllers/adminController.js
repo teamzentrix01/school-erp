@@ -94,25 +94,32 @@ const isValidOptionalPhone = (value) =>
 
 const normalizeOptionalPhone = (value) => (value ? normalizePhone(value) : null);
 
-const normalizeSubjects = (subjects) =>
-  [...new Set(
-    (Array.isArray(subjects) ? subjects : [])
-      .map((subject) => String(subject || "").trim())
-      .filter(Boolean),
-  )];
+const validSubjects = (subjects) => subjects === undefined ||
+  (Array.isArray(subjects) && subjects.every(name =>
+    typeof name === "string" && name.trim() && name.trim().length <= 120 && !/[,\r\n]/.test(name)));
 
-const syncStudentSubjects = async (client, studentId, subjects, stream = null) => {
-  const normalized = normalizeSubjects(subjects);
-  await client.query("DELETE FROM student_subjects WHERE student_id=$1", [studentId]);
-  for (const subject of normalized) {
-    await client.query(
-      `INSERT INTO student_subjects (student_id, subject, stream)
-       VALUES ($1,$2,$3)
-       ON CONFLICT (student_id, subject) DO UPDATE
-       SET stream=EXCLUDED.stream, updated_at=NOW()`,
-      [studentId, subject, stream],
-    );
+const syncStudentSubjects = async (client, studentId, subjects, stream) => {
+  if (subjects === undefined && stream === undefined) return;
+  // Preserve the legacy stream when only the subject list is edited.
+  const {rows} = await client.query(
+    `UPDATE students SET exam_stream=COALESCE($2,exam_stream,
+       (SELECT max(stream) FROM student_subjects WHERE student_id=$1),'')
+     WHERE id=$1 RETURNING exam_stream`,
+    [studentId,stream === undefined ? null : stream || ""],
+  );
+  const savedStream = rows[0].exam_stream || null;
+  if (subjects === undefined) {
+    await client.query("UPDATE student_subjects SET stream=$1 WHERE student_id=$2",[savedStream,studentId]);
+    return;
   }
+  await client.query("DELETE FROM student_subjects WHERE student_id=$1", [studentId]);
+  await client.query(
+    `INSERT INTO student_subjects(student_id,subject,stream)
+     SELECT DISTINCT ON (exam_subject_key(name)) $1,trim(name),$3
+     FROM unnest($2::text[]) WITH ORDINALITY AS input(name,position_no)
+     ORDER BY exam_subject_key(name),position_no`,
+    [studentId,subjects,savedStream],
+  );
 };
 
 const isValidDateString = (value) => {
@@ -134,6 +141,7 @@ const getAllStudents = async (req, res) => {
          u.email,
          u.is_active,
          ct.name AS class_teacher,
+         COALESCE(s.exam_stream,ss.stream,'') AS stream,
          COALESCE(ss.subjects, '[]'::json) AS subjects,
          (
            SELECT ROUND(
@@ -149,7 +157,7 @@ const getAllStudents = async (req, res) => {
        LEFT JOIN teachers t  ON c.teacher_id = t.id
        LEFT JOIN users   ct  ON t.user_id    = ct.id
          LEFT JOIN LATERAL (
-           SELECT JSON_AGG(subject ORDER BY subject) AS subjects
+           SELECT MAX(stream) AS stream,JSON_AGG(subject ORDER BY subject) AS subjects
            FROM student_subjects
            WHERE student_id=s.id
          ) ss ON TRUE
@@ -185,9 +193,7 @@ const createStudent = async (req, res) => {
     stream,
   } = req.body;
 
- console.log("🔍 req.body received:", JSON.stringify(req.body, null, 2));
-  console.log("🔍 aadhar_number value:", aadhar_number, "| type:", typeof aadhar_number);
-
+  if (!validSubjects(subjects)) return res.status(400).json({message:"Enter separate subject names of up to 120 characters each."});
   if (!name || !password || !roll_number || !class_id) {
     return res.status(400).json({
       message: "name, password, roll_number, and class_id are required",
@@ -314,6 +320,7 @@ const updateStudent = async (req, res) => {
     stream,
   } = req.body;
 
+  if (!validSubjects(subjects)) return res.status(400).json({message:"Enter separate subject names of up to 120 characters each."});
   const client = await pool.connect();
   try {
     await client.query("BEGIN");

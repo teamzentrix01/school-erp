@@ -9,7 +9,6 @@ import {
   FileQuestion,
   Loader2,
   Plus,
-  Printer,
   RefreshCw,
   Send,
   Trash2,
@@ -17,7 +16,7 @@ import {
   X,
 } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
-import AdmitCardSheet from "@/components/AdmitCardSheet";
+import CardsModal from "@/components/CardBatch";
 import {
   ConfirmDialog,
   ToastMessage,
@@ -55,6 +54,11 @@ export default function ExaminationsPage() {
     release_at: "",
   });
   const [paperFile, setPaperFile] = useState(null);
+  const [checks,setChecks] = useState(null);
+  const checkCards = async id => {
+    try { setChecks(await apiFetch("/examinations/admit-cards/" + id + "/check")); }
+    catch (err) { notify(err.message,"error"); }
+  };
   const [cards, setCards] = useState([]);
   const [toast, setToast] = useState(null);
   const [confirmation, setConfirmation] = useState(null);
@@ -212,7 +216,11 @@ export default function ExaminationsPage() {
   };
 
   const viewCards = async (examId) => {
-    setCards(await apiFetch(`/examinations/admit-cards/${examId}`));
+    try {
+      const list = await apiFetch(`/examinations/admit-cards/${examId}`);
+      if (!list.length) notify("No current cards. Check the class roster.","error");
+      setCards(list);
+    } catch (err) { notify(err.message,"error"); }
   };
 
   return (
@@ -324,7 +332,9 @@ export default function ExaminationsPage() {
                           {item.class}
                           {item.section ? `-${item.section}` : ""}
                         </td>
-                        <td className="px-4 py-3">{item.subject}</td>
+                        <td className="px-4 py-3">{item.subject}
+                          <div className="text-xs text-gray-500">{item.target_stream || "All streams"} / {item.effective_group || "Compulsory"}</div>
+                        </td>
                         <td className="px-4 py-3">
                           {item.exam_date?.slice(0, 10)}
                         </td>
@@ -517,7 +527,8 @@ export default function ExaminationsPage() {
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex gap-2">
-                            <button
+                            <button className="rounded-lg border px-3 text-xs" onClick={() => checkCards(exam.id)}>Check</button>
+                            <button disabled={Boolean(batch?.published_count)}
                               onClick={() => generateCards(exam.id)}
                               className="rounded-lg bg-orange-50 px-3 py-1.5 text-xs font-semibold text-orange-700"
                             >
@@ -584,6 +595,18 @@ export default function ExaminationsPage() {
           }}
         />
       )}
+      {checks && <div className="fixed inset-0 z-50 overflow-auto bg-black/50 p-6">
+        <section className="mx-auto max-w-3xl rounded-xl bg-white p-5">
+          <button className="float-right" onClick={() => setChecks(null)}>Close</button>
+          <h2 className="font-bold">Current assignments ({checks.length})</h2>
+          <p className="my-3 text-sm">{checks.filter(r => r.issue).length} need attention. Released cards keep their saved schedule.</p>
+          {checks.map(r => <div key={r.id} className="border-t py-2 text-sm">
+            <strong>{r.student_name} ({r.roll_number})</strong>
+            <p className="text-red-700">{r.issue}</p>
+            {r.schedule.map(p => p.subject).join(", ")}
+          </div>)}
+        </section>
+      </div>}
       {!!cards.length && (
         <CardsModal cards={cards} onClose={() => setCards([])} />
       )}
@@ -740,6 +763,7 @@ function ScheduleModal({ exams, initial, onClose, onSave }) {
     setSaving(true);
     setError("");
     try {
+      if (form.choice_group !== null && form.choice_group !== undefined && form.choice_group !== "" && !form.choice_group.trim()) throw new Error("Enter the group name");
       await onSave(form);
     } catch (err) {
       setError(err.message || "Failed to save examination entry");
@@ -749,7 +773,7 @@ function ScheduleModal({ exams, initial, onClose, onSave }) {
   };
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-xl rounded-lg bg-white">
+      <div className="max-h-[94vh] overflow-auto w-full max-w-xl rounded-lg bg-white">
         <div className="flex items-center justify-between border-b p-4">
           <h2 className="font-bold">Date-Sheet Entry</h2>
           <button onClick={onClose}>
@@ -758,6 +782,7 @@ function ScheduleModal({ exams, initial, onClose, onSave }) {
         </div>
         <div className="grid gap-3 p-5 sm:grid-cols-2">
           <select
+            disabled={Boolean(initial.id)}
             value={form.exam_id}
             onChange={(event) => {
               const nextExam = exams.find(
@@ -789,6 +814,23 @@ function ScheduleModal({ exams, initial, onClose, onSave }) {
               </option>
             ))}
           </select>
+          <label className="text-xs font-semibold">Paper applies to
+            <select className="field-input" value={form.choice_group == null ? "auto" : form.choice_group === "" ? "all" : "choice"}
+              onChange={event => set("choice_group",event.target.value === "auto" ? null : event.target.value === "all" ? "" : "Group 1")}>
+              <option value="auto">Auto (BIO / MATHS pair only)</option>
+              <option value="all">Compulsory</option>
+              <option value="choice">Choose one from group</option>
+            </select>
+          </label>
+          <label className="text-xs font-semibold">Stream
+            <select className="field-input" value={form.target_stream || ""} onChange={e => set("target_stream",e.target.value)}>
+              <option value="">All streams</option><option>Science</option><option>Arts</option><option>Commerce</option>
+            </select>
+          </label>
+          {form.choice_group !== null && form.choice_group !== undefined && form.choice_group !== "" &&
+            <label className="sm:col-span-2 text-xs">Use the same group name for alternatives
+              <input className="field-input" value={form.choice_group} onChange={e => set("choice_group",e.target.value || " ")} />
+            </label>}
           {[
             ["subject", "Subject", "text"],
             ["exam_date", "Date", "date"],
@@ -846,48 +888,6 @@ function ScheduleModal({ exams, initial, onClose, onSave }) {
           >
             {saving ? "Saving..." : "Save Entry"}
           </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function CardsModal({ cards, onClose }) {
-  const printPages = Array.from(
-    { length: Math.ceil(cards.length / 2) },
-    (_, index) => cards.slice(index * 2, index * 2 + 2),
-  );
-
-  return (
-    <div className="admit-cards-modal fixed inset-0 z-50 overflow-y-auto bg-black/60 p-4">
-      <div className="mx-auto max-w-4xl">
-        <div className="print:hidden mb-3 flex items-center justify-end gap-2">
-          <button
-            onClick={() => window.print()}
-            className="flex items-center gap-2 rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white"
-          >
-            <Printer size={15} /> Print All ({cards.length})
-          </button>
-          <button
-            onClick={onClose}
-            className="rounded-lg bg-white p-2 text-gray-700"
-          >
-            <X size={18} />
-          </button>
-        </div>
-        <div id="admit-cards-print" className="two-admit-cards-per-page">
-          {printPages.map((page, pageIndex) => (
-            <section className="admit-card-print-page" key={`page-${pageIndex}`}>
-              {page.map((card) => (
-                <div className="admit-card-print-slot" key={card.id}>
-                  <AdmitCardSheet
-                    card={card}
-                    status={card.published ? "Released" : "On Hold"}
-                  />
-                </div>
-              ))}
-            </section>
-          ))}
         </div>
       </div>
     </div>

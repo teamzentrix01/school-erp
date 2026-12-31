@@ -57,6 +57,7 @@ router.post(
 );
 router.put("/question-papers/:id", controller.updateQuestionPaper);
 router.delete("/question-papers/:id", controller.deleteQuestionPaper);
+router.get("/admit-cards/:examId/check", controller.checkAdmitCards);
 router.post("/admit-cards/:examId/generate", controller.generateAdmitCards);
 router.put("/admit-cards/:examId/publish", controller.publishAdmitCards);
 router.get("/admit-cards/:examId", controller.getAdmitCards);

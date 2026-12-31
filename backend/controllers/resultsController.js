@@ -1,3 +1,13 @@
+async function validateExamRoster(client,id) {
+  const invalid = await client.query(
+    `SELECT p.student_name,p.issue FROM exam_card_plan p
+     WHERE p.exam_id=$1 AND p.issue IS NOT NULL
+     AND EXISTS (SELECT FROM exam_schedule WHERE exam_id=$1)
+     AND NOT EXISTS (SELECT FROM admit_cards a WHERE a.student_id=p.student_id AND a.exam_id=p.exam_id AND a.schedule_snapshot IS NOT NULL)
+     LIMIT 1`,[id]);
+  if (invalid.rowCount) throw new Error(invalid.rows[0].student_name + " - " + invalid.rows[0].issue);
+}
+
 const fs = require("fs");
 const pool = require("../config/db");
 const { getExamClearance } = require("../services/feeClearanceService");
@@ -22,7 +32,7 @@ const isValidDateString = (value) => {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 };
 const dateOnly = (value) =>
-  value?.toISOString?.().slice(0, 10) || String(value || "").slice(0, 10);
+  value instanceof Date ? [value.getFullYear(),String(value.getMonth()+1).padStart(2,"0"),String(value.getDate()).padStart(2,"0")].join("-") : String(value || "").slice(0,10);
 
 const parseCsvLine = (line) => {
   const values = [];
@@ -60,18 +70,7 @@ const getTeacherAssignment = async (userId, examId, subject, section) => {
        AND EXISTS (
          SELECT 1
          FROM (
-           SELECT es.subject FROM exam_schedule es WHERE es.exam_id = e.id
-           UNION
-           SELECT ts.subject
-             FROM teacher_subjects ts
-            WHERE LOWER(TRIM(ts.class_name)) = LOWER(TRIM(e.class))
-              AND LOWER(TRIM(ts.section)) = LOWER(TRIM(COALESCE(e.section, c.section)))
-           UNION
-           SELECT tt.subject
-             FROM timetable tt
-            WHERE tt.class_id = e.class_id
-           UNION
-           SELECT r.subject FROM results r WHERE r.exam_id = e.id
+           SELECT subject FROM exam_result_subjects WHERE exam_id=e.id
          ) configured_subjects
          WHERE LOWER(TRIM(configured_subjects.subject)) = LOWER(TRIM($3))
        )
@@ -95,18 +94,7 @@ const getTeacherExams = async (req, res) => {
        JOIN LATERAL (
          SELECT DISTINCT configured.subject
          FROM (
-           SELECT es.subject FROM exam_schedule es WHERE es.exam_id = e.id
-           UNION
-           SELECT ts.subject
-             FROM teacher_subjects ts
-            WHERE LOWER(TRIM(ts.class_name)) = LOWER(TRIM(e.class))
-              AND LOWER(TRIM(ts.section)) = LOWER(TRIM(COALESCE(e.section, c.section)))
-           UNION
-           SELECT tt.subject
-             FROM timetable tt
-            WHERE tt.class_id = e.class_id
-           UNION
-           SELECT r.subject FROM results r WHERE r.exam_id = e.id
+           SELECT subject FROM exam_result_subjects WHERE exam_id=e.id
          ) configured
        ) subjects ON TRUE
        LEFT JOIN result_submissions rs
@@ -159,6 +147,7 @@ const getTeacherExamMarks = async (req, res) => {
        WHERE LOWER(TRIM(s.class)) = LOWER(TRIM($1))
          AND LOWER(TRIM(s.section)) = LOWER(TRIM($2))
          AND COALESCE(s.is_active, TRUE) = TRUE
+         AND EXISTS (SELECT FROM exam_result_subjects p WHERE p.exam_id=$3 AND p.student_id=s.id AND lower(trim(p.subject))=lower(trim($4)))
        ORDER BY NULLIF(REGEXP_REPLACE(COALESCE(s.roll_number, ''), '\\D', '', 'g'), '')::int NULLS LAST,
                 u.name`,
       [assignment.class, section, assignment.id, subject],
@@ -223,8 +212,9 @@ const saveTeacherMarks = async (req, res) => {
       `SELECT id FROM students
        WHERE LOWER(TRIM(class))=LOWER(TRIM($1))
          AND LOWER(TRIM(section))=LOWER(TRIM($2))
-         AND COALESCE(is_active, TRUE)=TRUE`,
-      [assignment.class, section],
+         AND COALESCE(is_active, TRUE)=TRUE
+         AND EXISTS (SELECT FROM exam_result_subjects p WHERE p.exam_id=$3 AND p.student_id=students.id AND lower(trim(p.subject))=lower(trim($4)))`,
+      [assignment.class, section, assignment.id, subject],
     );
     const allowedIds = new Set(validStudents.rows.map((row) => Number(row.id)));
     let saved = 0;
@@ -323,6 +313,7 @@ const saveTeacherMarks = async (req, res) => {
     res.json({ message: `${saved} marks saved as draft`, saved });
   } catch (error) {
     await client.query("ROLLBACK");
+    if (error.code === "P0001" || !error.code) return res.status(409).json({message:error.message});
     console.error("saveTeacherMarks:", error);
     res.status(400).json({ message: error.message || "Failed to save marks" });
   } finally {
@@ -346,39 +337,14 @@ const submitTeacherMarks = async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    await validateExamRoster(client,assignment.id);
     const readiness = await client.query(
-      `WITH expected_subjects AS (
-         SELECT es.subject FROM exam_schedule es WHERE es.exam_id=$3
-         UNION
-         SELECT ts.subject FROM teacher_subjects ts
-          WHERE LOWER(TRIM(ts.class_name))=LOWER(TRIM($1))
-            AND LOWER(TRIM(ts.section))=LOWER(TRIM($2))
-         UNION
-         SELECT tt.subject FROM timetable tt WHERE tt.class_id=$4
-         UNION
-         SELECT r.subject FROM results r WHERE r.exam_id=$3
-       ),
-       active_students AS (
-         SELECT id FROM students
-          WHERE LOWER(TRIM(class))=LOWER(TRIM($1))
-            AND LOWER(TRIM(section))=LOWER(TRIM($2))
-            AND COALESCE(is_active,TRUE)=TRUE
-       )
-       SELECT es.subject,
-              (SELECT COUNT(*) FROM active_students)::int AS students,
-              COUNT(DISTINCT r.student_id)::int AS completed
-         FROM expected_subjects es
-         LEFT JOIN results r ON r.exam_id=$3
-          AND LOWER(TRIM(r.subject))=LOWER(TRIM(es.subject))
-          AND r.student_id IN (SELECT id FROM active_students)
-        WHERE NULLIF(TRIM(es.subject),'') IS NOT NULL
-        GROUP BY es.subject ORDER BY es.subject`,
-      [
-        assignment.class,
-        section,
-        assignment.id,
-        assignment.class_id,
-      ],
+      `SELECT p.subject,count(DISTINCT p.student_id)::int students,count(DISTINCT r.student_id)::int completed
+         FROM exam_result_subjects p JOIN students s ON s.id=p.student_id
+         LEFT JOIN results r ON r.exam_id=p.exam_id AND r.student_id=p.student_id AND lower(trim(r.subject))=lower(trim(p.subject))
+        WHERE p.exam_id=$1 AND lower(trim(s.section))=lower(trim($2))
+        GROUP BY p.subject ORDER BY p.subject`,
+      [assignment.id,section],
     );
     if (!readiness.rows.length) {
       await client.query("ROLLBACK");
@@ -421,6 +387,7 @@ const submitTeacherMarks = async (req, res) => {
     });
   } catch (error) {
     await client.query("ROLLBACK");
+    if (error.code === "P0001" || !error.code) return res.status(409).json({message:error.message});
     console.error("submitTeacherMarks:", error);
     res.status(500).json({ message: "Failed to submit marks" });
   } finally {
@@ -597,6 +564,7 @@ const createExam = async (req, res) => {
     res.status(201).json(result.rows[0]);
   } catch (error) {
     await client.query("ROLLBACK");
+    if (error.code === "P0001" || !error.code) return res.status(409).json({message:error.message});
     console.error("createExam:", error);
     res.status(400).json({ message: error.message || "Failed to create exam" });
   } finally {
@@ -707,6 +675,7 @@ const updateExam = async (req, res) => {
       return res.status(404).json({ message: "Exam not found" });
     res.json(result.rows[0]);
   } catch (error) {
+    if (error.code === "P0001") return res.status(409).json({message:error.message});
     console.error("updateExam:", error);
     res.status(500).json({ message: "Failed to update exam" });
   }
@@ -722,6 +691,7 @@ const deleteExam = async (req, res) => {
       return res.status(404).json({ message: "Exam not found" });
     res.json({ message: "Exam deleted" });
   } catch (error) {
+    if (error.code === "P0001") return res.status(409).json({message:error.message});
     console.error("deleteExam:", error);
     res.status(500).json({ message: "Failed to delete exam" });
   }
@@ -834,6 +804,7 @@ const saveMarks = async (req, res) => {
     res.json({ message: "Marks saved successfully" });
   } catch (error) {
     await client.query("ROLLBACK");
+    if (error.code === "P0001" || !error.code) return res.status(409).json({message:error.message});
     console.error("saveMarks:", error);
     res.status(400).json({ message: error.message || "Failed to save marks" });
   } finally {
@@ -971,6 +942,7 @@ const releaseExam = async (req, res) => {
         message: "Assign a class teacher before releasing this exam",
       });
     }
+    await validateExamRoster(pool,req.params.id);
     const schedule = await pool.query(
       `SELECT COUNT(*)::int AS subjects,
               COUNT(*) FILTER (WHERE published=TRUE)::int AS published
@@ -998,6 +970,7 @@ const releaseExam = async (req, res) => {
       message: `Exam released to the class teacher with ${schedule.rows[0].subjects} subjects`,
     });
   } catch (error) {
+    if (!error.code) return res.status(409).json({message:error.message});
     console.error("releaseExam:", error);
     res.status(500).json({ message: "Failed to release exam" });
   }
@@ -1047,32 +1020,18 @@ const publishExam = async (req, res) => {
           message: "Result cannot be published until class marks are entered and approved",
         });
       }
+      await validateExamRoster(client,req.params.id);
+      const missing = await client.query(
+        `SELECT p.subject FROM exam_result_subjects p WHERE p.exam_id=$1
+          AND NOT EXISTS (SELECT FROM results r WHERE r.exam_id=p.exam_id AND r.student_id=p.student_id
+           AND lower(trim(r.subject))=lower(trim(p.subject))) LIMIT 1`, [req.params.id]);
+      if (missing.rowCount) throw new Error("Incomplete marks for " + missing.rows[0].subject);
       if (readiness.rows[0].teacher_marks > 0) {
         const subjectReadiness = await client.query(
-          `WITH target_exam AS (
-             SELECT e.*, COALESCE(e.section,c.section) AS target_section
-               FROM exams e LEFT JOIN classes c ON c.id=e.class_id
-              WHERE e.id=$1
-           ),
-           expected AS (
-             SELECT es.subject FROM exam_schedule es WHERE es.exam_id=$1
-             UNION
-             SELECT ts.subject
-               FROM teacher_subjects ts, target_exam e
-              WHERE LOWER(TRIM(ts.class_name))=LOWER(TRIM(e.class))
-                AND LOWER(TRIM(ts.section))=LOWER(TRIM(e.target_section))
-             UNION
-             SELECT tt.subject
-               FROM timetable tt, target_exam e
-              WHERE tt.class_id=e.class_id
-             UNION
-             SELECT r.subject FROM results r WHERE r.exam_id=$1
-           )
-           SELECT
-             (SELECT COUNT(*) FROM expected)::int AS expected,
-             (SELECT COUNT(DISTINCT LOWER(TRIM(subject)))
-                FROM result_submissions
-               WHERE exam_id=$1 AND status='approved')::int AS approved`,
+          `WITH expected AS (SELECT DISTINCT lower(trim(subject)) subject FROM exam_result_subjects WHERE exam_id=$1)
+           SELECT count(*)::int expected,count(*) FILTER (WHERE EXISTS (
+             SELECT FROM result_submissions rs WHERE rs.exam_id=$1 AND rs.status='approved'
+             AND lower(trim(rs.subject))=expected.subject))::int approved FROM expected`,
           [req.params.id],
         );
         if (subjectReadiness.rows[0].approved < subjectReadiness.rows[0].expected) {
@@ -1115,10 +1074,14 @@ const publishExam = async (req, res) => {
           ? `Exam published. ${clearance.summary.eligible} result(s) available and ${clearance.summary.blocked} locked for pending fees.`
           : "Exam published. All eligible students can view their results.",
       });
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
     } finally {
       client.release();
     }
   } catch (error) {
+    if (!error.code) return res.status(409).json({message:error.message});
     console.error("publishExam:", error);
     res.status(500).json({ message: "Failed to publish exam" });
   }
@@ -1335,10 +1298,10 @@ const uploadResultFile = async (req, res) => {
             headers.map((header, index) => [header, values[index] || ""]),
           );
           const student = await client.query(
-            "SELECT id FROM students WHERE roll_number = $1 LIMIT 1",
-            [row.roll_number],
+            "SELECT student_id AS id FROM exam_roster WHERE roll_number=$1 AND exam_id=$2",
+            [row.roll_number,exam.id],
           );
-          if (!student.rows.length || !row.subject || row.marks_obtained === "")
+          if (student.rowCount !== 1 || !row.subject || row.marks_obtained === "")
             continue;
           const total = Number(
             row.total_marks || exam.default_total_marks || 100,

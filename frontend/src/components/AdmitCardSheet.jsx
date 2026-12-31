@@ -49,8 +49,8 @@ export default function AdmitCardSheet({
       ? card.schedule
       : [];
   const subjects = scheduleSource.filter((item) => item && item.subject);
-  const classLabel = `${profile.class || "-"}${
-    profile.section ? `-${profile.section}` : ""
+  const classLabel = `${card.class || profile.class || "-"}${
+    (card.section || profile.section) ? `-${card.section || profile.section}` : ""
   }`;
 
   return (

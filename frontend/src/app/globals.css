@@ -327,3 +327,14 @@ button, a, input, select, textarea { touch-action: manipulation; }
   table { font-size: 0.75rem; }
   .pwa-install-button { padding: 10px 14px; }
 }
+
+@media print {
+  .admit-card-sheet th { color: black !important; background: white !important; }
+  #admit-cards-print .admit-card-print-page,
+  #admit-cards-print .admit-card-print-slot { overflow: visible; height: auto; }
+  #admit-cards-print .admit-card-print-page { min-height: 276mm; }
+  #admit-cards-print.two-admit-cards-per-page .admit-card-sheet { height: auto; min-height: 136mm; }
+  #admit-cards-print .admit-card-print-slot { break-inside: avoid; flex: none !important; }
+  #admit-cards-print.single-card-pages .admit-card-sheet { min-height: 275mm; break-inside: auto; }
+  .admit-card-sheet tr, .admit-card-footer { break-inside: avoid; }
+}

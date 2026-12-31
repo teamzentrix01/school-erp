@@ -523,6 +523,15 @@ const isValidDateValue = (value) => {
   );
 };
 
+// Keep the same aliases as PostgreSQL exam_subject_key.
+function subjectKey(name) {
+  const key = name.trim().replace(/\s+/g, " ").toLowerCase();
+  if (key === "biology") return "bio";
+  if (key === "math" || key === "mathematics") return "maths";
+  if (key === "general hindi") return "gen hindi";
+  return key;
+}
+
 function AddEditModal({ student, classMeta, onClose, onSave, saving }) {
   const isEdit = !!student;
 
@@ -530,6 +539,46 @@ function AddEditModal({ student, classMeta, onClose, onSave, saving }) {
     isEdit ? { ...student, password: "" } : { ...EMPTY_FORM },
   );
 
+  const [subjectText,setSubjectText] = useState(() => (student?.subjects || []).join(", "));
+  const [catalog, setCatalog] = useState(null);
+  const [previewId, setPreviewId] = useState("");
+  const [subjectError, setSubjectError] = useState("");
+  useEffect(() => {
+    let active = true;
+    apiFetch("/examinations").then(data => {
+      if (active) setCatalog(data);
+    }).catch(() => {
+      if (active) setSubjectError("Could not load date sheets. You can still enter subjects below.");
+    });
+    return () => { active = false; };
+  }, []);
+  const choiceMap = new Map();
+  for (const text of subjectText.split(/[,\n]/)) {
+    if (text.trim()) choiceMap.set(subjectKey(text), text.trim());
+  }
+  const choices = [...choiceMap.values()];
+  const matches = (a,b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
+  const exams = (catalog?.exams || []).filter(exam =>
+    (exam.class_id ? String(exam.class_id) === String(form.classId)
+      : matches(normalizeClassName(exam.class), normalizeClassName(form.class))) &&
+    (!exam.section || matches(exam.section, form.section)) &&
+    catalog.schedule.some(p => p.exam_id === exam.id)
+  );
+  const preview = exams.find(e => String(e.id) === previewId) || exams[0];
+  const papers = (catalog?.schedule || []).filter(p => p.exam_id === preview?.id);
+  const applicable = papers.filter(p => !p.target_stream || matches(p.target_stream, form.stream));
+  const common = applicable.filter(p => !p.effective_group);
+  const groups = new Map();
+  for (const paper of applicable) {
+    if (!paper.effective_group) continue;
+    if (!groups.has(paper.effective_group)) groups.set(paper.effective_group, new Map());
+    groups.get(paper.effective_group).set(subjectKey(paper.subject), paper.subject);
+  }
+  const selectChoice = (options, value) => {
+    const kept = choices.filter(name => !options.has(subjectKey(name)));
+    if (value) kept.push(value);
+    setSubjectText(kept.join(", "));
+  };
   const [photoFile, setPhotoFile] = useState(null);
   const [photoPreview, setPhotoPreview] = useState(student?.photoUrl || null);
 
@@ -648,7 +697,7 @@ function AddEditModal({ student, classMeta, onClose, onSave, saving }) {
       return alert("Aadhaar number must be exactly 12 digits.");
     if (!isEdit && !aadharFile && !form.aadharImageUrl)
       return alert("Aadhaar card image is required.");
-    onSave(form, photoFile, aadharFile, documentFiles);
+    onSave({...form,subjects:choices}, photoFile, aadharFile, documentFiles);
   };
 
   return (
@@ -819,26 +868,45 @@ function AddEditModal({ student, classMeta, onClose, onSave, saving }) {
           </select>
         </div>
         <div className="sm:col-span-1">
-          <label className="field-label">Subjects</label>
+          <label className="field-label" htmlFor="subject-choices">Subject choices</label>
           <textarea
-            value={(form.subjects || []).join(", ")}
-            onChange={(event) =>
-              set(
-                "subjects",
-                event.target.value
-                  .split(",")
-                  .map((subject) => subject.trim())
-                  .filter(Boolean),
-              )
-            }
-            placeholder="Hindi, English, Mathematics, Science"
-            rows={3}
+            id="subject-choices"
+            value={subjectText}
+            onChange={event => setSubjectText(event.target.value)}
+            placeholder="Enter choices separated by commas"
+            rows={2}
             className="field-input"
           />
           <p className="mt-1 text-xs text-gray-400">
-            Enter subjects separated by commas. Admit cards/date sheets will show only assigned subjects.
+            Saved on the student profile. Common papers are included automatically.
           </p>
         </div>
+        {form.classId && <div className="sm:col-span-2 rounded-lg border border-orange-100 bg-orange-50 p-3 text-sm">
+          {subjectError || (!catalog ? "Loading date sheets..." : !preview ? "No date sheet for this class yet." : <>
+            <label className="field-label">Check subjects against a date sheet
+              <select className="field-input mt-1" value={preview.id} onChange={e => setPreviewId(e.target.value)}>
+                {exams.map(e => <option key={e.id} value={e.id}>{e.name} ({e.academic_year}) #{e.id}</option>)}
+              </select>
+            </label>
+            <p className="mt-2"><strong>Common papers</strong> {common.map(p => p.subject).join(", ") || "None"}</p>
+            {papers.some(p => p.target_stream) && !applicable.some(p => p.target_stream) &&
+              <p className="text-red-700">Select a matching stream to see stream papers.</p>}
+            {[...groups].map(([group, options]) => {
+              const selected = [...options].filter(([key]) => choiceMap.has(key));
+              return <label key={group} className="mt-2 block">Choose one for {group.toUpperCase()}
+                <select className="field-input mt-1" value={selected.length === 1 ? selected[0][1] : ""}
+                  onChange={e => selectChoice(options,e.target.value)}>
+                  <option value="">Select a subject</option>
+                  {[...options].map(([key,name]) => <option key={key}>{name}</option>)}
+                </select>
+                {selected.length !== 1 && <span className="text-red-700">
+                  {selected.length ? "Multiple choices entered. Pick one above." : "Required before generating admit cards."}
+                </span>}
+              </label>;
+            })}
+            {papers.some(p => !p.published) && <p className="mt-2">Includes draft papers.</p>}
+          </>)}
+        </div>}
 
         <div>
           <label className="field-label">Gender</label>
@@ -1332,6 +1400,8 @@ export default function StudentsPage() {
         // Prepare the data exactly as backend expects
         const studentData = {
           name: form.name,
+          subjects: form.subjects,
+          stream: form.stream || null,
           email: form.email,
           password: form.password,
           roll_number: form.roll,
@@ -1377,8 +1447,6 @@ export default function StudentsPage() {
             stream: form.stream || null,
             fee_status: form.fee || "Pending",
             is_active: form.isActive,
-            subjects: form.subjects || [],
-            stream: form.stream || null,
           };
           result = await api.update(form.id, updateData);
           savedId = form.id;

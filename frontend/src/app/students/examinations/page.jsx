@@ -10,10 +10,10 @@ import {
   RefreshCw,
 } from "lucide-react";
 import StudentSidebar from "@/components/StudentSidebar";
+import { printAdmitCards } from "@/components/CardBatch";
 import AdmitCardSheet from "@/components/AdmitCardSheet";
 import { apiFetch, getMediaUrl } from "@/lib/api";
 
-import QRCode from "qrcode";
 
 export default function StudentExaminationsPage() {
   const [data, setData] = useState({
@@ -26,14 +26,6 @@ export default function StudentExaminationsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [printCard, setPrintCard] = useState(null);
-  const [verificationQr, setVerificationQr] = useState("");
-
-  useEffect(() => {
-    if (!printCard?.card_number) return setVerificationQr("");
-    QRCode.toDataURL(`EDUERP-ADMIT-CARD:${printCard.card_number}`, { width: 140, margin: 1 })
-      .then(setVerificationQr)
-      .catch(() => setVerificationQr(""));
-  }, [printCard]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -203,7 +195,7 @@ export default function StudentExaminationsPage() {
           <div className="mx-auto max-w-3xl">
             <div className="print:hidden mb-3 flex justify-end gap-2">
               <button
-                onClick={() => window.print()}
+                onClick={() => printAdmitCards("student-admit-card-print")}
                 className="rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white"
               >
                 Print
@@ -220,7 +212,6 @@ export default function StudentExaminationsPage() {
                 card={printCard}
                 student={data.student}
                 schedule={printCard.schedule || []}
-                verificationQr={verificationQr}
               />
             </div>
           </div>
