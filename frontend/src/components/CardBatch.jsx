@@ -34,12 +34,12 @@ export default function CardBatch({cards,onClose}) {
           <option value="held">On hold - preview only ({cards.filter(c => !c.published).length})</option>
         </select>
         <label><input type="checkbox" checked={single} onChange={e => setSingle(e.target.checked)} /> One per A4</label>
-        <button disabled={!released || !batch.length || !!invalid.length} onClick={() => printAdmitCards("admit-cards-print")}
-          className="rounded-lg bg-emerald-700 px-4 py-2 text-white disabled:opacity-40">Print released ({released ? batch.length : 0})</button>
+        <button disabled={!batch.length || !!invalid.length} onClick={() => printAdmitCards("admit-cards-print")}
+          className="rounded-lg bg-emerald-700 px-4 py-2 text-white disabled:opacity-40">Print {released ? "released" : "preview"} ({batch.length})</button>
         <button className="ml-auto" onClick={onClose}>Close</button>
         {invalid.map(c => <p className="w-full text-red-700" key={c.id}>{c.student_name} - {c.issue || "Review and regenerate this card"}</p>)}
       </div>
-      <div id={released && !invalid.length ? "admit-cards-print" : undefined} className={single ? "single-card-pages" : "two-admit-cards-per-page"}>
+      <div id="admit-cards-print" className={single ? "single-card-pages" : "two-admit-cards-per-page"}>
         {pages.map(page => <section key={page[0].id} className="admit-card-print-page">
           {page.map(card => <div key={card.id} className="admit-card-print-slot">
             <AdmitCardSheet card={card} status={released ? "Released" : "On Hold"} />
