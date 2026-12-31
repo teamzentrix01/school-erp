@@ -453,6 +453,48 @@ const publishAdmitCards = async (req, res) => {
   }
 };
 
+const deleteAdmitCards = async (req, res) => {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const exam = await client.query(
+      "SELECT id FROM exams WHERE id=$1 FOR UPDATE",
+      [req.params.examId],
+    );
+    if (!exam.rowCount) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ message: "Exam not found" });
+    }
+
+    const released = await client.query(
+      "SELECT COUNT(*)::int AS count FROM admit_cards WHERE exam_id=$1 AND published=TRUE",
+      [req.params.examId],
+    );
+    if (released.rows[0].count) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({
+        message: "Unpublish this exam's admit cards before deleting the batch.",
+      });
+    }
+
+    const deleted = await client.query(
+      "DELETE FROM admit_cards WHERE exam_id=$1 AND published=FALSE RETURNING id",
+      [req.params.examId],
+    );
+    await client.query("COMMIT");
+    res.json({
+      deleted: deleted.rowCount,
+      message: `${deleted.rowCount} held admit card(s) deleted. Generate cards again for the current class roster.`,
+    });
+  } catch (error) {
+    await client.query("ROLLBACK");
+    console.error("deleteAdmitCards:", error);
+    res.status(500).json({ message: "Failed to delete admit-card batch" });
+  } finally {
+    client.release();
+  }
+};
+
 const getTeacherAdmitCards = async (req, res) => {
   try {
     const result = await pool.query(
@@ -562,6 +604,7 @@ module.exports = {
   checkAdmitCards,
   generateAdmitCards,
   publishAdmitCards,
+  deleteAdmitCards,
   getAdmitCards,
   getTeacherAdmitCards,
   getStudentExaminations,

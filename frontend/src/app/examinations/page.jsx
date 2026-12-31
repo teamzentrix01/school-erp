@@ -215,6 +215,29 @@ export default function ExaminationsPage() {
     }
   };
 
+  const deleteCards = async (exam, batch) => {
+    const approved = await requestConfirmation({
+      title: "Delete admit-card batch?",
+      message: `This permanently deletes all ${batch.card_count} unreleased admit cards for ${exam.class}${exam.section ? `-${exam.section}` : ""}. You can generate a fresh batch afterward.`,
+      confirmLabel: "Delete cards",
+      tone: "danger",
+    });
+    if (!approved) return;
+    setActionBusy(true);
+    try {
+      const result = await apiFetch(`/examinations/admit-cards/${exam.id}`, {
+        method: "DELETE",
+      });
+      setCards([]);
+      notify(result.message || "Admit-card batch deleted.");
+      load();
+    } catch (error) {
+      notify(error.message, "error");
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
   const viewCards = async (examId) => {
     try {
       const list = await apiFetch(`/examinations/admit-cards/${examId}`);
@@ -559,6 +582,14 @@ export default function ExaminationsPage() {
                               className="p-2 text-gray-500 disabled:opacity-40"
                             >
                               <Eye size={15} />
+                            </button>
+                            <button
+                              onClick={() => deleteCards(exam, batch)}
+                              disabled={!batch?.card_count || Boolean(batch?.published_count) || actionBusy}
+                              title={batch?.published_count ? "Unpublish released cards first" : "Delete unreleased admit cards"}
+                              className="flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-700 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              <Trash2 size={13} /> Delete
                             </button>
                           </div>
                         </td>
