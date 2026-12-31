@@ -458,7 +458,9 @@ const getTeacherAdmitCards = async (req, res) => {
     const result = await pool.query(
       `SELECT ac.*,e.name AS exam_name,e.exam_type,e.academic_year,e.class,COALESCE(e.section,s.section) AS section,
               e.start_date,e.end_date,u.name AS student_name,s.roll_number,
-              s.photo_url,s.student_id,s.guardian_name,s.date_of_birth::text AS date_of_birth,coalesce(ac.schedule_snapshot,es.schedule) schedule,es.issue,
+              s.photo_url,s.student_id,s.guardian_name,s.date_of_birth::text AS date_of_birth,
+              coalesce(ac.schedule_snapshot,es.schedule) schedule,
+              CASE WHEN es.student_id IS NULL AND ac.schedule_snapshot IS NULL THEN 'Check class and section assignment' ELSE es.issue END issue,
               (ac.schedule_snapshot IS NOT NULL) AS frozen
          FROM teachers t
          JOIN exams e ON TRUE
@@ -468,7 +470,7 @@ const getTeacherAdmitCards = async (req, res) => {
          JOIN users u ON u.id=s.user_id
          LEFT JOIN exam_card_plan es ON es.exam_id=e.id AND es.student_id=s.id AND ac.schedule_snapshot IS NULL
         WHERE t.user_id=$1
-          AND COALESCE(c.teacher_id,e.class_teacher_id)=t.id AND (ac.schedule_snapshot IS NOT NULL OR es.student_id IS NOT NULL)
+          AND COALESCE(c.teacher_id,e.class_teacher_id)=t.id
         ORDER BY e.start_date DESC,u.name`,
       [req.user.id],
     );
@@ -485,14 +487,16 @@ const getAdmitCards = async (req, res) => {
     const result = await pool.query(
       `SELECT ac.*,e.name AS exam_name,e.exam_type,e.academic_year,e.class,COALESCE(e.section,s.section) AS section,
               e.start_date,e.end_date,u.name AS student_name,s.roll_number,
-              s.photo_url,s.student_id,s.guardian_name,s.date_of_birth::text AS date_of_birth,coalesce(ac.schedule_snapshot,es.schedule) schedule,es.issue,
+              s.photo_url,s.student_id,s.guardian_name,s.date_of_birth::text AS date_of_birth,
+              coalesce(ac.schedule_snapshot,es.schedule) schedule,
+              CASE WHEN es.student_id IS NULL AND ac.schedule_snapshot IS NULL THEN 'Check class and section assignment' ELSE es.issue END issue,
               (ac.schedule_snapshot IS NOT NULL) AS frozen
        FROM admit_cards ac
        JOIN exams e ON e.id=ac.exam_id
        JOIN students s ON s.id=ac.student_id
        JOIN users u ON u.id=s.user_id
        LEFT JOIN exam_card_plan es ON es.exam_id=e.id AND es.student_id=s.id AND ac.schedule_snapshot IS NULL
-       WHERE ac.exam_id=$1 AND (ac.schedule_snapshot IS NOT NULL OR es.student_id IS NOT NULL) ORDER BY u.name`,
+       WHERE ac.exam_id=$1 ORDER BY u.name`,
       [req.params.examId],
     );
     res.json(result.rows);

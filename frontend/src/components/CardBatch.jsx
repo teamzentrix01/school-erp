@@ -21,7 +21,7 @@ export async function printAdmitCards(id) {
 
 export default function CardBatch({cards,onClose}) {
   const [released,setReleased] = useState(cards.some(c => c.published));
-  const [single,setSingle] = useState(cards.some(c => c.schedule?.length > 5 || c.student_name?.length > 25));
+  const [single,setSingle] = useState(false);
   const batch = cards.filter(c => Boolean(c.published) === released);
   const invalid = batch.filter(c => c.issue || !c.schedule?.length || (c.published && !c.schedule_snapshot));
   const size = single ? 1 : 2;
