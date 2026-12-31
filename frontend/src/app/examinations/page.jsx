@@ -314,6 +314,27 @@ export default function ExaminationsPage() {
                   notify(err.message, "error");
                 }
               }}
+              onDelete={async (exam) => {
+                const approved = await requestConfirmation({
+                  title: "Delete exam record?",
+                  message: `Delete ${exam.name} for ${exam.class}${exam.section ? `-${exam.section}` : ""} (Exam #${exam.id})? This works only after its date-sheet entries, question papers, admit cards, and results are removed.`,
+                  confirmLabel: "Delete exam",
+                  tone: "danger",
+                });
+                if (!approved) return;
+                setActionBusy(true);
+                try {
+                  const result = await apiFetch(`/exams/${exam.id}`, {
+                    method: "DELETE",
+                  });
+                  notify(result.message || "Exam deleted.");
+                  load();
+                } catch (err) {
+                  notify(err.message, "error");
+                } finally {
+                  setActionBusy(false);
+                }
+              }}
             />
           ) : tab === "schedule" ? (
             <>
@@ -350,6 +371,7 @@ export default function ExaminationsPage() {
                       <tr key={item.id}>
                         <td className="px-4 py-3 font-semibold">
                           {item.exam_name}
+                          <span className="mt-1 block text-[11px] font-normal text-gray-400">Exam #{item.exam_id}</span>
                         </td>
                         <td className="px-4 py-3">
                           {item.class}
@@ -412,6 +434,7 @@ export default function ExaminationsPage() {
                     <option key={exam.id} value={exam.id}>
                       {exam.name} | {exam.class}
                       {exam.section ? `-${exam.section}` : ""}
+                      {` (Exam #${exam.id})`}
                     </option>
                   ))}
                 </select>
@@ -534,7 +557,7 @@ export default function ExaminationsPage() {
                     );
                     return (
                       <tr key={exam.id}>
-                        <td className="px-4 py-3 font-semibold">{exam.name}</td>
+                        <td className="px-4 py-3 font-semibold">{exam.name}<span className="mt-1 block text-[11px] font-normal text-gray-400">Exam #{exam.id}</span></td>
                         <td className="px-4 py-3">
                           {exam.class}
                           {exam.section ? `-${exam.section}` : ""}
@@ -653,7 +676,7 @@ export default function ExaminationsPage() {
   );
 }
 
-function ExamManagement({ exams, onCreate, onRelease }) {
+function ExamManagement({ exams, onCreate, onRelease, onDelete }) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
@@ -668,7 +691,7 @@ function ExamManagement({ exams, onCreate, onRelease }) {
         </button>
       </div>
       <div className="overflow-x-auto rounded-xl border border-orange-200 bg-white">
-        <table className="w-full min-w-[850px] text-sm">
+        <table className="w-full min-w-[900px] text-sm">
           <thead className="bg-orange-50 text-xs text-gray-600">
             <tr>
               {["Exam", "Academic Year", "Class", "Dates", "Status", "Action"].map((heading) => (
@@ -679,17 +702,22 @@ function ExamManagement({ exams, onCreate, onRelease }) {
           <tbody className="divide-y divide-orange-100">
             {exams.map((exam) => (
               <tr key={exam.id}>
-                <td className="px-4 py-3 font-semibold">{exam.name}</td>
+                <td className="px-4 py-3 font-semibold">{exam.name}<span className="mt-1 block text-[11px] font-normal text-gray-400">Exam #{exam.id}</span></td>
                 <td className="px-4 py-3">{exam.academic_year}</td>
                 <td className="px-4 py-3">{exam.class}{exam.section ? `-${exam.section}` : ""}</td>
                 <td className="px-4 py-3">{exam.start_date?.slice(0, 10) || "-"} to {exam.end_date?.slice(0, 10) || "-"}</td>
                 <td className="px-4 py-3 capitalize">{exam.status?.replaceAll("_", " ")}</td>
                 <td className="px-4 py-3">
-                  {exam.status === "draft" ? (
-                    <button onClick={() => onRelease(exam)} className="flex items-center gap-1 rounded-lg bg-orange-50 px-3 py-1.5 text-xs font-semibold text-orange-700">
-                      <Send size={12} /> Release
+                  <div className="flex items-center gap-2">
+                    {exam.status === "draft" ? (
+                      <button onClick={() => onRelease(exam)} className="flex items-center gap-1 rounded-lg bg-orange-50 px-3 py-1.5 text-xs font-semibold text-orange-700">
+                        <Send size={12} /> Release
+                      </button>
+                    ) : <span className="text-xs text-gray-400">Managed by workflow</span>}
+                    <button onClick={() => onDelete(exam)} className="flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-700">
+                      <Trash2 size={12} /> Delete
                     </button>
-                  ) : <span className="text-xs text-gray-400">Managed by workflow</span>}
+                  </div>
                 </td>
               </tr>
             ))}
@@ -842,6 +870,7 @@ function ScheduleModal({ exams, initial, onClose, onSave }) {
               <option key={exam.id} value={exam.id}>
                 {exam.name} | {exam.class}
                 {exam.section ? `-${exam.section}` : ""}
+                {` (Exam #${exam.id})`}
               </option>
             ))}
           </select>
